@@ -1,0 +1,11 @@
+{
+    "core": "sing-box",
+    "nodes": [],
+    "routing": {
+        "rules": []
+    },
+    "network": {
+        "tproxy_port": 12345,
+        "dns_port": 5353
+    }
+}

@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Passwall Server</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .status-indicator {
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 5px;
+        }
+        .status-running { background-color: #28a745; }
+        .status-stopped { background-color: #dc3545; }
+        .log-container {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            padding: 10px;
+            height: 300px;
+            overflow-y: scroll;
+            font-family: monospace;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="#">Passwall Server</a>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <ul class="nav nav-tabs" id="myTab" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="dashboard-tab" data-bs-toggle="tab" data-bs-target="#dashboard" type="button" role="tab">Dashboard</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="nodes-tab" data-bs-toggle="tab" data-bs-target="#nodes" type="button" role="tab">Nodes</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="settings-tab" data-bs-toggle="tab" data-bs-target="#settings" type="button" role="tab">Settings</button>
+            </li>
+        </ul>
+
+        <div class="tab-content mt-3" id="myTabContent">
+            <!-- Dashboard Tab -->
+            <div class="tab-pane fade show active" id="dashboard" role="tabpanel">
+                <div class="card mb-3">
+                    <div class="card-header">Service Status</div>
+                    <div class="card-body">
+                        <h5 class="card-title">
+                            <span id="status-dot" class="status-indicator status-stopped"></span>
+                            <span id="status-text">Stopped</span>
+                        </h5>
+                        <p class="card-text">Active Node: <span id="active-node-name">None</span></p>
+                        <button id="toggle-btn" class="btn btn-primary">Start Service</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">Logs</div>
+                    <div class="card-body">
+                        <div id="log-container" class="log-container">Loading logs...</div>
+                        <button id="refresh-logs" class="btn btn-secondary btn-sm mt-2">Refresh Logs</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Nodes Tab -->
+            <div class="tab-pane fade" id="nodes" role="tabpanel">
+                <div class="d-flex justify-content-between mb-3">
+                    <h4>Proxy Nodes</h4>
+                    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addNodeModal">Add Node (JSON)</button>
+                </div>
+                <div class="list-group" id="node-list">
+                    <!-- Nodes will be injected here -->
+                </div>
+            </div>
+
+            <!-- Settings Tab -->
+            <div class="tab-pane fade" id="settings" role="tabpanel">
+                <form id="settings-form">
+                    <div class="mb-3">
+                        <label for="routing-mode" class="form-label">Routing Mode</label>
+                        <select class="form-select" id="routing-mode">
+                            <option value="global">Global Proxy</option>
+                            <option value="direct">Direct (Bypass)</option>
+                            <option value="rule">Rule Based (GeoIP CN Direct)</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="local-dns" class="form-label">Local DNS (Direct)</label>
+                        <input type="text" class="form-control" id="local-dns" value="223.5.5.5">
+                    </div>
+                    <div class="mb-3">
+                        <label for="remote-dns" class="form-label">Remote DNS (Proxy)</label>
+                        <input type="text" class="form-control" id="remote-dns" value="8.8.8.8">
+                    </div>
+                    <div class="row">
+                         <div class="col-md-6 mb-3">
+                            <label for="tproxy-port" class="form-label">TProxy Port</label>
+                            <input type="number" class="form-control" id="tproxy-port" value="12345">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="dns-port" class="form-label">DNS Port</label>
+                            <input type="number" class="form-control" id="dns-port" value="5353">
+                        </div>
+                    </div>
+                     <div class="mb-3">
+                        <label for="core-select" class="form-label">Core</label>
+                        <select class="form-select" id="core-select">
+                            <option value="sing-box">Sing-box</option>
+                            <option value="xray">Xray</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Save Settings</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Node Modal -->
+    <div class="modal fade" id="addNodeModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Add Node (JSON)</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Paste the outbound config object (JSON) here.</p>
+                    <textarea class="form-control" id="node-json" rows="10" placeholder='{"type": "vless", "server": "example.com", ...}'></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary" id="save-node-btn">Save Node</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Helper Functions
+        async function fetchStatus() {
+            try {
+                const res = await fetch('/api/status');
+                const data = await res.json();
+                updateStatusUI(data);
+            } catch (e) {
+                console.error("Failed to fetch status", e);
+            }
+        }
+
+        function updateStatusUI(data) {
+            const dot = document.getElementById('status-dot');
+            const text = document.getElementById('status-text');
+            const toggleBtn = document.getElementById('toggle-btn');
+            const activeNodeName = document.getElementById('active-node-name');
+
+            // Store current action to prevent rapid clicking issues?
+            // Better to re-assign onclick.
+
+            if (data.core_running) {
+                dot.className = 'status-indicator status-running';
+                text.innerText = 'Running';
+                toggleBtn.innerText = 'Stop Service';
+                toggleBtn.className = 'btn btn-danger';
+                toggleBtn.onclick = () => toggleService('stop');
+            } else {
+                dot.className = 'status-indicator status-stopped';
+                text.innerText = 'Stopped';
+                toggleBtn.innerText = 'Start Service';
+                toggleBtn.className = 'btn btn-primary';
+                toggleBtn.onclick = () => toggleService('start');
+            }
+
+            if (data.active_node) {
+                activeNodeName.innerText = data.active_node.tag || 'Unknown';
+            } else {
+                activeNodeName.innerText = 'None';
+            }
+        }
+
+        async function toggleService(action) {
+            const btn = document.getElementById('toggle-btn');
+            const originalText = btn.innerText;
+            btn.innerText = 'Processing...';
+            btn.disabled = true;
+
+            try {
+                const res = await fetch('/api/toggle', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({action})
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    await fetchStatus();
+                } else {
+                    alert('Error: ' + data.message);
+                }
+            } catch (e) {
+                alert('Request failed');
+            } finally {
+                btn.disabled = false;
+                // Text will be updated by fetchStatus
+            }
+        }
+
+        async function fetchLogs() {
+            try {
+                const res = await fetch('/api/logs');
+                const data = await res.json();
+                document.getElementById('log-container').innerText = data.logs;
+            } catch (e) {
+                document.getElementById('log-container').innerText = "Failed to fetch logs.";
+            }
+        }
+
+        async function fetchNodes() {
+            try {
+                const res = await fetch('/api/nodes');
+                const data = await res.json();
+                const list = document.getElementById('node-list');
+                list.innerHTML = '';
+
+                data.nodes.forEach((node, index) => {
+                    const item = document.createElement('div');
+                    item.className = `list-group-item list-group-item-action d-flex justify-content-between align-items-center ${index === data.active_index ? 'active' : ''}`;
+
+                    // Safe access to properties
+                    const tag = node.tag || 'Unnamed Node';
+                    const type = node.type || 'unknown';
+                    const server = node.server || node.server_address || '?';
+                    const port = node.server_port || '?';
+
+                    item.innerHTML = `
+                        <div>
+                            <h5 class="mb-1">${tag}</h5>
+                            <small>${type} - ${server}:${port}</small>
+                        </div>
+                        <div>
+                            <button class="btn btn-sm btn-light me-2" onclick="selectNode(${index})">Select</button>
+                            <button class="btn btn-sm btn-danger" onclick="deleteNode(${index})">Delete</button>
+                        </div>
+                    `;
+                    list.appendChild(item);
+                });
+            } catch (e) {
+                console.error("Failed to fetch nodes", e);
+            }
+        }
+
+        async function selectNode(index) {
+            try {
+                await fetch('/api/nodes', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({select: true, index})
+                });
+                // Delay slightly to allow restart
+                setTimeout(() => {
+                    fetchNodes();
+                    fetchStatus();
+                }, 1000);
+            } catch (e) {
+                alert("Failed to select node");
+            }
+        }
+
+        async function deleteNode(index) {
+            if(!confirm('Delete this node?')) return;
+            try {
+                await fetch(`/api/nodes?index=${index}`, { method: 'DELETE' });
+                fetchNodes();
+            } catch (e) {
+                alert("Failed to delete node");
+            }
+        }
+
+        async function saveNode() {
+            const jsonStr = document.getElementById('node-json').value;
+            try {
+                const node = JSON.parse(jsonStr);
+                const res = await fetch('/api/nodes', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({node})
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    // Correct way to hide modal in BS5 via JS if instance exists
+                    const modalEl = document.getElementById('addNodeModal');
+                    const modal = bootstrap.Modal.getInstance(modalEl);
+                    if (modal) modal.hide();
+
+                    fetchNodes();
+                    document.getElementById('node-json').value = '';
+                } else {
+                    alert('Error: ' + data.message);
+                }
+            } catch (e) {
+                alert('Invalid JSON: ' + e.message);
+            }
+        }
+
+        async function fetchSettings() {
+            try {
+                const res = await fetch('/api/settings');
+                const data = await res.json();
+                document.getElementById('routing-mode').value = data.routing_mode;
+                document.getElementById('local-dns').value = data.local_dns;
+                document.getElementById('remote-dns').value = data.remote_dns;
+                document.getElementById('tproxy-port').value = data.tproxy_port;
+                document.getElementById('dns-port').value = data.dns_port;
+                document.getElementById('core-select').value = data.core;
+            } catch (e) {
+                console.error("Failed to fetch settings", e);
+            }
+        }
+
+        async function saveSettings(e) {
+            e.preventDefault();
+            const settings = {
+                routing_mode: document.getElementById('routing-mode').value,
+                local_dns: document.getElementById('local-dns').value,
+                remote_dns: document.getElementById('remote-dns').value,
+                tproxy_port: parseInt(document.getElementById('tproxy-port').value),
+                dns_port: parseInt(document.getElementById('dns-port').value),
+                core: document.getElementById('core-select').value
+            };
+
+            try {
+                const res = await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(settings)
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    alert('Settings saved! Service restarted if running.');
+                    fetchStatus();
+                }
+            } catch (e) {
+                alert("Failed to save settings");
+            }
+        }
+
+        // Event Listeners
+        document.getElementById('refresh-logs').onclick = fetchLogs;
+        document.getElementById('save-node-btn').onclick = saveNode;
+        document.getElementById('settings-form').onsubmit = saveSettings;
+
+        // Initial Load
+        fetchStatus();
+        fetchNodes();
+        fetchLogs();
+        fetchSettings();
+
+        // Poll status every 5 seconds
+        setInterval(fetchStatus, 5000);
+    </script>
+</body>
+</html>
