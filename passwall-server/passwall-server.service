@@ -1,0 +1,14 @@
+[Unit]
+Description=Passwall Server Web UI & Proxy Manager
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/passwall-server
+ExecStart=/usr/bin/python3 /opt/passwall-server/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
