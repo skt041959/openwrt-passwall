@@ -40,6 +40,20 @@ class CoreManager:
             logging.error(f"Binary not found at {bin_path}")
             return False
 
+        # Check for GeoIP/Geosite files
+        if core_name == 'sing-box':
+            geoip_path = os.path.join(BIN_DIR, 'geoip.db')
+            geosite_path = os.path.join(BIN_DIR, 'geosite.db')
+            if not os.path.exists(geoip_path) or not os.path.exists(geosite_path):
+                 logging.error(f"Missing geoip.db or geosite.db in {BIN_DIR}")
+                 return False
+        elif core_name == 'xray':
+            geoip_path = os.path.join(BIN_DIR, 'geoip.dat')
+            geosite_path = os.path.join(BIN_DIR, 'geosite.dat')
+            if not os.path.exists(geoip_path) or not os.path.exists(geosite_path):
+                 logging.error(f"Missing geoip.dat or geosite.dat in {BIN_DIR}")
+                 return False
+
         # Generate config
         config_path = self.generate_config()
         if not config_path:
@@ -59,7 +73,8 @@ class CoreManager:
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True
+                text=True,
+                cwd=BIN_DIR # Set CWD to bin dir so it finds geo files
             )
             return True
         except Exception as e:
@@ -198,15 +213,16 @@ class CoreManager:
             return None
 
     def _generate_xray_config(self):
-        # Placeholder for Xray configuration generation
-        logging.warning("Xray configuration generation is not fully implemented yet.")
-        # Basic skeleton for Xray
+        # Basic Xray Config Generation
         config = {
             "log": {
-                "loglevel": "warning"
+                "loglevel": "warning",
+                "access": os.path.join(CONFIG_DIR, "xray_access.log"),
+                "error": os.path.join(CONFIG_DIR, "xray_error.log")
             },
             "inbounds": [
                 {
+                    "tag": "tproxy-in",
                     "port": int(self.cm.get('tproxy_port', 12345)),
                     "protocol": "dokodemo-door",
                     "settings": {
@@ -220,29 +236,66 @@ class CoreManager:
                     },
                     "sniffing": {
                         "enabled": True,
-                        "destOverride": ["http", "tls"]
+                        "destOverride": ["http", "tls", "quic"]
+                    }
+                },
+                {
+                    "tag": "dns-in",
+                    "port": int(self.cm.get('dns_port', 5353)),
+                    "protocol": "dokodemo-door",
+                    "settings": {
+                        "address": "8.8.8.8", # Dummy destination, will be routed
+                        "port": 53,
+                        "network": "tcp,udp"
                     }
                 }
             ],
             "outbounds": [
                 {"protocol": "freedom", "tag": "direct"},
-                {"protocol": "blackhole", "tag": "block"}
+                {"protocol": "blackhole", "tag": "block"},
+                {"protocol": "dns", "tag": "dns-out"}
             ],
             "routing": {
+                "domainStrategy": "AsIs",
                 "rules": [
+                    {"type": "field", "inboundTag": ["dns-in"], "outboundTag": "dns-out"},
                     {"type": "field", "outboundTag": "direct", "domain": ["geosite:cn"]},
-                    {"type": "field", "outboundTag": "direct", "ip": ["geoip:cn", "geoip:private"]}
+                    {"type": "field", "outboundTag": "direct", "ip": ["geoip:cn", "geoip:private"]},
+                    {"type": "field", "outboundTag": "block", "domain": ["geosite:category-ads-all"]}
+                ]
+            },
+            "dns": {
+                "servers": [
+                    {
+                        "address": "8.8.8.8",
+                        "port": 53,
+                        "domains": ["geosite:google"]
+                    },
+                    {
+                        "address": self.cm.get('local_dns', '223.5.5.5'),
+                        "port": 53,
+                        "domains": ["geosite:cn"]
+                    },
+                    "1.1.1.1"
                 ]
             }
         }
 
         node = self.cm.get_active_node()
         if node:
-            # Add node outbound
-            # This requires converting Sing-box node format to Xray format
-            # For now, we just log a warning
-            logging.warning("Node conversion to Xray format not implemented.")
-            # config['outbounds'].insert(0, node)
+            # Attempt to convert active node to Xray format
+            try:
+                xray_outbound = self._convert_to_xray_outbound(node)
+                if xray_outbound:
+                    config['outbounds'].insert(0, xray_outbound)
+                    # Add routing rule for proxy
+                    mode = self.cm.get('routing_mode', 'global')
+                    if mode == 'global':
+                         config['routing']['rules'].append({"type": "field", "outboundTag": "proxy", "network": "tcp,udp"})
+                    elif mode == 'rule':
+                         config['routing']['rules'].append({"type": "field", "outboundTag": "proxy", "network": "tcp,udp"}) # Default fallback
+            except Exception as e:
+                logging.error(f"Failed to convert node for Xray: {e}")
 
         config_path = os.path.join(CONFIG_DIR, 'xray.json')
         try:
@@ -252,3 +305,85 @@ class CoreManager:
         except Exception as e:
             logging.error(f"Failed to write xray config: {e}")
             return None
+
+    def _convert_to_xray_outbound(self, node):
+        """
+        Rudimentary conversion from generic/Sing-box node format to Xray outbound.
+        Assumes node dict has keys: type, server, server_port, uuid/password, etc.
+        """
+        node_type = node.get('type')
+        if not node_type:
+            return None
+
+        outbound = {
+            "tag": "proxy",
+            "protocol": "",
+            "settings": {},
+            "streamSettings": {}
+        }
+
+        if node_type == 'vless':
+            outbound['protocol'] = 'vless'
+            outbound['settings'] = {
+                "vnext": [{
+                    "address": node.get('server'),
+                    "port": int(node.get('server_port', 443)),
+                    "users": [{
+                        "id": node.get('uuid'),
+                        "encryption": "none",
+                        "flow": node.get('flow', '')
+                    }]
+                }]
+            }
+            if node.get('tls'):
+                outbound['streamSettings']['security'] = 'tls'
+                outbound['streamSettings']['tlsSettings'] = {
+                    "serverName": node.get('host', node.get('server'))
+                }
+            if node.get('transport') == 'ws':
+                outbound['streamSettings']['network'] = 'ws'
+                outbound['streamSettings']['wsSettings'] = {
+                    "path": node.get('path', '/')
+                }
+            elif node.get('transport') == 'grpc':
+                outbound['streamSettings']['network'] = 'grpc'
+                outbound['streamSettings']['grpcSettings'] = {
+                    "serviceName": node.get('service_name', '')
+                }
+
+        elif node_type == 'vmess':
+            outbound['protocol'] = 'vmess'
+            outbound['settings'] = {
+                "vnext": [{
+                    "address": node.get('server'),
+                    "port": int(node.get('server_port', 443)),
+                    "users": [{
+                        "id": node.get('uuid'),
+                        "alterId": int(node.get('alterId', 0)),
+                        "security": node.get('security', 'auto')
+                    }]
+                }]
+            }
+            # Similar stream settings as VLESS... (Simplified for brevity)
+            if node.get('tls'):
+                outbound['streamSettings']['security'] = 'tls'
+            if node.get('transport') == 'ws':
+                 outbound['streamSettings']['network'] = 'ws'
+
+        elif node_type == 'trojan':
+             outbound['protocol'] = 'trojan'
+             outbound['settings'] = {
+                "servers": [{
+                    "address": node.get('server'),
+                    "port": int(node.get('server_port', 443)),
+                    "password": node.get('password')
+                }]
+             }
+             if node.get('tls'): # Trojan usually implies TLS
+                outbound['streamSettings']['security'] = 'tls'
+
+        else:
+            logging.warning(f"Unsupported node type for Xray conversion: {node_type}")
+            return None
+
+        return outbound

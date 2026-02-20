@@ -1,11 +1,26 @@
 {
     "core": "sing-box",
-    "nodes": [],
+    "nodes": [
+        {
+            "type": "vless",
+            "tag": "Test Node",
+            "server": "1.1.1.1",
+            "server_port": 443,
+            "uuid": "test-uuid"
+        },
+        {
+            "type": "vless",
+            "tag": "Test Node",
+            "server": "1.1.1.1",
+            "server_port": 443
+        }
+    ],
     "routing": {
         "rules": []
     },
     "network": {
         "tproxy_port": 12345,
         "dns_port": 5353
-    }
+    },
+    "active_node_index": 0
 }

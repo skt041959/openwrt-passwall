@@ -41,6 +41,11 @@ if [ -n "$SB_URL" ]; then
     chmod +x "$INSTALL_DIR/bin/sing-box"
     rm -rf /tmp/sing-box*
     echo "Sing-box installed."
+
+    # Download GeoIP and Geosite
+    echo "Downloading GeoIP and Geosite databases for Sing-box..."
+    curl -L -o "$INSTALL_DIR/bin/geoip.db" "https://github.com/SagerNet/sing-geoip/releases/latest/download/geoip.db"
+    curl -L -o "$INSTALL_DIR/bin/geosite.db" "https://github.com/SagerNet/sing-geosite/releases/latest/download/geosite.db"
 fi
 
 # Download Xray
@@ -60,6 +65,11 @@ if [ -n "$XRAY_URL" ]; then
     chmod +x "$INSTALL_DIR/bin/xray"
     rm -rf /tmp/xray*
     echo "Xray installed."
+
+    # Download GeoIP and Geosite
+    echo "Downloading GeoIP and Geosite databases for Xray..."
+    curl -L -o "$INSTALL_DIR/bin/geoip.dat" "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat"
+    curl -L -o "$INSTALL_DIR/bin/geosite.dat" "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat"
 fi
 
 # Setup Systemd
