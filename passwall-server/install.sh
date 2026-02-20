@@ -12,7 +12,8 @@ apt-get install -y python3 python3-pip nftables curl unzip tar
 
 # Install python requirements
 echo "Installing Python packages..."
-pip3 install flask requests psutil
+# Use system packages to avoid externally-managed-environment errors on Debian 12+
+apt-get install -y python3-flask python3-requests python3-psutil python3-flask-httpauth
 
 INSTALL_DIR="/opt/passwall-server"
 echo "Installing to $INSTALL_DIR..."

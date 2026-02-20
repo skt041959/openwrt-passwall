@@ -127,7 +127,7 @@ class CoreManager:
             },
             # DNS Inbound (Direct, but handles DNS traffic redirected by nftables)
             {
-                "type": "direct",
+                "type": "tproxy",
                 "tag": "dns-in",
                 "listen": "::",
                 "listen_port": int(self.cm.get('dns_port', 5353)),
@@ -246,7 +246,13 @@ class CoreManager:
                     "settings": {
                         "address": "8.8.8.8", # Dummy destination, will be routed
                         "port": 53,
-                        "network": "tcp,udp"
+                        "network": "tcp,udp",
+                        "followRedirect": True
+                    },
+                    "streamSettings": {
+                        "sockopt": {
+                            "tproxy": "tproxy"
+                        }
                     }
                 }
             ],

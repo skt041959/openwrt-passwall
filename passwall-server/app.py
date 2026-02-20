@@ -1,4 +1,5 @@
 from flask import Flask, render_template, jsonify, request
+from flask_httpauth import HTTPBasicAuth
 import os
 import logging
 import time
@@ -11,18 +12,30 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+auth = HTTPBasicAuth()
 
 # Initialize Managers
 cm = ConfigManager()
 nm = NetworkManager(cm)
 core = CoreManager(cm)
 
+# Basic Auth Configuration
+# Default credentials: admin / passwall
+# In a real scenario, this should be configurable
+users = {
+    "admin": "passwall"
+}
+
+@auth.verify_password
+def verify_password(username, password):
+    if username in users and \
+            users.get(username) == password:
+        return username
+
 # Helper to check service status
 def get_service_status():
     core_running = core.is_running()
     # Basic check if nftables rules are applied (checking if table exists)
-    # This is a rudimentary check. A better one would query specific chains.
-    # For now, we trust the state or check simple table list.
     nft_active = False
     try:
         # Check if table 'passwall' exists
@@ -38,14 +51,17 @@ def get_service_status():
     }
 
 @app.route('/')
+@auth.login_required
 def index():
     return render_template('index.html')
 
 @app.route('/api/status')
+@auth.login_required
 def status():
     return jsonify(get_service_status())
 
 @app.route('/api/toggle', methods=['POST'])
+@auth.login_required
 def toggle():
     data = request.json
     action = data.get('action')
@@ -68,6 +84,7 @@ def toggle():
     return jsonify({"status": "error", "message": "Invalid action"}), 400
 
 @app.route('/api/nodes', methods=['GET', 'POST', 'DELETE'])
+@auth.login_required
 def nodes():
     if request.method == 'GET':
         return jsonify({
@@ -104,6 +121,7 @@ def nodes():
     return jsonify({"status": "error"}), 400
 
 @app.route('/api/settings', methods=['GET', 'POST'])
+@auth.login_required
 def settings():
     if request.method == 'GET':
         return jsonify({
@@ -129,15 +147,22 @@ def settings():
         return jsonify({"status": "success", "message": "Settings saved"})
 
 @app.route('/api/logs')
+@auth.login_required
 def logs():
-    # Read sing-box.log
-    log_file = os.path.join(os.path.dirname(__file__), 'config', 'sing-box.log')
-    if os.path.exists(log_file):
-        with open(log_file, 'r') as f:
+    # Read core log (sing-box.log or xray_access.log/xray_error.log)
+    # Simplified to just read sing-box.log for now or xray_error.log based on core
+    core_name = cm.get('core', 'sing-box')
+    log_file = "sing-box.log"
+    if core_name == 'xray':
+        log_file = "xray_error.log"
+
+    log_path = os.path.join(os.path.dirname(__file__), 'config', log_file)
+    if os.path.exists(log_path):
+        with open(log_path, 'r') as f:
             # Read last 100 lines
             lines = f.readlines()[-100:]
             return jsonify({"logs": "".join(lines)})
-    return jsonify({"logs": "No logs found."})
+    return jsonify({"logs": f"No logs found at {log_path}."})
 
 if __name__ == '__main__':
     # Use 0.0.0.0 to listen on all interfaces
